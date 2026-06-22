@@ -1,6 +1,6 @@
-# Work Scheduler — Chrome Extension
+# Timewave — Chrome Extension
 
-Track client work hours with a scrollable weekly calendar and Chrome notifications so you never miss important times.
+Timezone-aware timeline calendar with scrollable months and Chrome notifications so you never miss important times.
 
 ## Your default schedule (PST)
 
@@ -21,9 +21,9 @@ These are pre-loaded as **weekly** rules. Edit or delete them anytime from the s
 
 ## Use
 
-1. Click the extension icon in the toolbar to open the scheduler page
+1. Click the extension icon in the toolbar to open Timewave
 2. Scroll up/down to browse past and future weeks — months and years are grouped with sticky headers
-3. **Today** is highlighted in blue; **weekends** use a purple tint
+3. **Today** is highlighted in amber; **weekend** day titles (Sat/Sun) use a rose accent
 4. Each row shows a horizontal time bar (6am–10pm) with colored work blocks
 5. Use **+ Add rule** to create work times:
    - **Every week** — same days every week until you delete it

@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Work Scheduler</title>
+  <title>Timewave</title>
   <link rel="stylesheet" href="scheduler.css">
 </head>
 <body>
   <div class="app">
     <div class="main-panel">
       <header class="toolbar">
-        <h1>Work Scheduler</h1>
+        <h1>Timewave</h1>
         <div class="toolbar-actions">
           <button id="add-event-toolbar-btn" class="btn btn-primary">+ Add event</button>
           <button id="today-btn" class="btn">Today</button>
@@ -97,7 +97,7 @@
             <option value="monthly">Every month (same day of month)</option>
             <option value="yearly">Every year (same date)</option>
             <option value="daily">Every day</option>
-            <option value="special">Special day (one date only)</option>
+            <option value="special">One-time (start & end date)</option>
           </select>
         </div>
 
@@ -134,14 +134,14 @@
           <p class="form-hint">Repeats on this month and day every year.</p>
         </div>
 
-        <div id="special-date-group" class="form-group" style="display:none">
-          <label for="rule-date">Date</label>
-          <input type="date" id="rule-date">
-        </div>
-
         <div class="form-group">
           <label for="rule-label">Label</label>
           <input type="text" id="rule-label" placeholder="Meeting, deadline, etc.">
+        </div>
+
+        <div class="form-group">
+          <label for="rule-comment">Comment</label>
+          <textarea id="rule-comment" rows="3" placeholder="Notes, agenda, meeting link…"></textarea>
         </div>
 
         <div class="form-group">
@@ -149,17 +149,24 @@
           <select id="rule-timezone"></select>
         </div>
 
-        <div class="form-row">
+        <div id="datetime-group">
           <div class="form-group">
             <label for="rule-start">Start</label>
-            <input type="time" id="rule-start" required value="09:00">
+            <div class="datetime-inputs" id="start-datetime-inputs">
+              <input type="date" id="rule-date" class="datetime-date" hidden>
+              <input type="time" id="rule-start" required value="09:00">
+            </div>
           </div>
           <div class="form-group">
             <label for="rule-end">End</label>
-            <input type="time" id="rule-end" required value="10:00">
+            <div class="datetime-inputs" id="end-datetime-inputs">
+              <input type="date" id="rule-end-date" class="datetime-date" hidden>
+              <input type="time" id="rule-end" required value="10:00">
+            </div>
           </div>
+          <p id="special-datetime-hint" class="form-hint" hidden>Spans from start through end (e.g. Jun 21 11pm → Jun 23 1am).</p>
+          <p id="rule-time-hint" class="form-hint">Start/end times use your timezone by default.</p>
         </div>
-        <p id="rule-time-hint" class="form-hint">Start/end times use your timezone by default.</p>
 
         <div class="form-group">
           <label for="rule-color">Color</label>

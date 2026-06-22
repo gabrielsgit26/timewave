@@ -2,12 +2,6 @@ importScripts("timezone.js");
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const DEFAULT_RULES = [
-  { id: "default-mwf", type: "weekly", days: [1, 3, 5], startTime: "08:00", endTime: "14:00", label: "Client work", timeZone: CLIENT_TZ, alertStart: 15, alertEnd: 5 },
-  { id: "default-tuth", type: "weekly", days: [2, 4], startTime: "13:00", endTime: "18:00", label: "Client work", timeZone: CLIENT_TZ, alertStart: 15, alertEnd: 5 },
-  { id: "default-weekend", type: "weekly", days: [0, 6], startTime: "12:00", endTime: "17:00", label: "Client work", timeZone: CLIENT_TZ, alertStart: 15, alertEnd: 5 }
-];
-
 const DEFAULT_SETTINGS = {
   clientTimezone: CLIENT_TZ,
   displayTimezone: DEFAULT_DISPLAY_TZ,
@@ -20,10 +14,12 @@ const DEFAULT_SETTINGS = {
 async function loadData() {
   const data = await chrome.storage.local.get(["rules", "settings"]);
   const settings = { ...DEFAULT_SETTINGS, ...data.settings };
-  const rules = (data.rules?.length ? data.rules : DEFAULT_RULES).map((rule) => ({
-    ...rule,
-    timeZone: rule.timeZone || (rule.id?.startsWith("default-") ? CLIENT_TZ : settings.displayTimezone)
-  }));
+  const rules = (data.rules ?? [])
+    .filter((rule) => !rule.id?.startsWith("default-"))
+    .map((rule) => ({
+      ...rule,
+      timeZone: rule.timeZone || settings.displayTimezone
+    }));
   return { rules, settings };
 }
 
@@ -46,7 +42,8 @@ function buildAlarmEvents(rules, settings, daysAhead = 14) {
 
     for (const { sourceDateIso, ruleTz: occTz } of occurrences) {
       const startMs = localTimeInZoneToDate(sourceDateIso, rule.startTime, occTz).getTime();
-      const endMs = localTimeInZoneToDate(sourceDateIso, rule.endTime, occTz).getTime();
+      let endMs = localTimeInZoneToDate(sourceDateIso, rule.endTime, occTz).getTime();
+      if (endMs <= startMs) endMs += 86400000;
 
       if (endMs <= now.getTime()) continue;
 
@@ -54,7 +51,7 @@ function buildAlarmEvents(rules, settings, daysAhead = 14) {
       const alertEndMin = rule.alertEnd ?? settings.alertEndMinutes ?? 5;
       const dayLabel = DAY_NAMES[getDayOfWeekFromIso(sourceDateIso)];
       const startParts = getZonedParts(new Date(startMs), displayTz);
-      const endParts = getZonedParts(new Date(endMs), displayTz);
+      const endParts = getZonedParts(new Date(endMs - 1), displayTz);
 
       if (alertStartMin > 0) {
         const fireAt = startMs - alertStartMin * 60 * 1000;

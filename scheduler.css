@@ -19,10 +19,7 @@
   --today-accent: #fbbf24;
   --today-label-bg: rgba(245, 158, 11, 0.16);
   --today-glow: rgba(251, 191, 36, 0.28);
-  --weekend-bg: rgba(244, 63, 94, 0.09);
-  --weekend-border: #e11d48;
   --weekend-accent: #fb7185;
-  --weekend-label-bg: rgba(244, 63, 94, 0.14);
   --day-date-default: #eef0f6;
   --day-title-muted: #7c849a;
   --hover-border: #454d65;
@@ -310,16 +307,14 @@ body {
   box-shadow: inset 3px 0 0 var(--today-accent), 0 0 0 1px var(--today-glow), 0 8px 28px rgba(245, 158, 11, 0.14);
 }
 
-.day-group.weekend:not(.today) {
-  background: linear-gradient(135deg, var(--weekend-bg) 0%, rgba(244, 63, 94, 0.03) 100%);
-  border-color: rgba(225, 29, 72, 0.45);
-  box-shadow: inset 3px 0 0 var(--weekend-accent);
+.day-group.past:not(.today) {
+  opacity: 0.72;
+  filter: saturate(0.82);
 }
 
-.day-group.weekend:not(.today):hover {
-  background: linear-gradient(135deg, rgba(244, 63, 94, 0.14) 0%, rgba(244, 63, 94, 0.05) 100%);
-  border-color: var(--weekend-accent);
-  box-shadow: inset 3px 0 0 var(--weekend-accent), 0 8px 28px rgba(244, 63, 94, 0.12);
+.day-group.past:not(.today):hover {
+  opacity: 0.9;
+  filter: saturate(0.95);
 }
 
 .day-label {
@@ -348,16 +343,6 @@ body {
 .day-group.today:hover .day-label {
   background: rgba(245, 158, 11, 0.24);
   border-color: rgba(251, 191, 36, 0.5);
-}
-
-.day-group.weekend:not(.today) .day-label {
-  background: var(--weekend-label-bg);
-  border-color: rgba(251, 113, 133, 0.3);
-}
-
-.day-group.weekend:not(.today):hover .day-label {
-  background: rgba(244, 63, 94, 0.2);
-  border-color: rgba(251, 113, 133, 0.45);
 }
 
 .day-name {
@@ -418,11 +403,6 @@ body {
   background: rgba(245, 158, 11, 0.18);
 }
 
-.day-group.weekend:not(.today) .event-count {
-  color: #fda4af;
-  background: rgba(244, 63, 94, 0.16);
-}
-
 .day-events {
   flex: 1;
   min-width: 0;
@@ -452,10 +432,6 @@ body {
 
 .day-group.today .event-subrow:hover {
   background: rgba(245, 158, 11, 0.1);
-}
-
-.day-group.weekend:not(.today) .event-subrow:hover {
-  background: rgba(244, 63, 94, 0.1);
 }
 
 .event-subrow:first-of-type {
@@ -668,6 +644,42 @@ body {
   outline: 1px dashed rgba(255, 255, 255, 0.35);
 }
 
+.event-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: 280px;
+  padding: 10px 12px;
+  background: rgba(18, 22, 32, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  line-height: 1.45;
+  backdrop-filter: blur(8px);
+}
+
+.event-tooltip-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 4px;
+}
+
+.event-tooltip-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.event-tooltip-comment {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.8rem;
+  color: #d4d9e6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .rule-times {
   font-size: 0.75rem !important;
   line-height: 1.35;
@@ -775,7 +787,8 @@ body {
 }
 
 .form-group input,
-.form-group select {
+.form-group select,
+.form-group textarea {
   width: 100%;
   padding: 8px 10px;
   background: var(--surface-2);
@@ -783,6 +796,13 @@ body {
   border-radius: 8px;
   color: var(--text);
   font-size: 0.9rem;
+}
+
+.form-group textarea {
+  resize: vertical;
+  min-height: 72px;
+  font-family: inherit;
+  line-height: 1.45;
 }
 
 .form-group input[type="color"] {
@@ -795,6 +815,25 @@ body {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+
+.datetime-inputs {
+  display: flex;
+  gap: 8px;
+}
+
+.datetime-inputs input[type="time"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.datetime-inputs.show-dates .datetime-date {
+  flex: 1.15;
+  min-width: 0;
+}
+
+.datetime-inputs.show-dates input[type="time"] {
+  flex: 0.85;
 }
 
 .day-checkboxes {
@@ -851,8 +890,8 @@ body {
 }
 
 .legend-swatch.weekend {
-  background: var(--weekend-bg);
-  border-color: var(--weekend-border);
+  background: transparent;
+  border-color: var(--weekend-accent);
 }
 
 @media (max-width: 800px) {

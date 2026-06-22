@@ -7,12 +7,6 @@ const MONTH_NAMES = [
   "July", "August", "September", "October", "November", "December"
 ];
 
-const DEFAULT_RULES = [
-  { id: "default-mwf", type: "weekly", days: [1, 3, 5], startTime: "08:00", endTime: "14:00", label: "Client work", color: "#3b82f6", timeZone: CLIENT_TZ, alertStart: 15, alertEnd: 5 },
-  { id: "default-tuth", type: "weekly", days: [2, 4], startTime: "13:00", endTime: "18:00", label: "Client work", color: "#6366f1", timeZone: CLIENT_TZ, alertStart: 15, alertEnd: 5 },
-  { id: "default-weekend", type: "weekly", days: [0, 6], startTime: "12:00", endTime: "17:00", label: "Client work", color: "#8b5cf6", timeZone: CLIENT_TZ, alertStart: 15, alertEnd: 5 }
-];
-
 const DEFAULT_SETTINGS = {
   clientTimezone: CLIENT_TZ,
   displayTimezone: DEFAULT_DISPLAY_TZ,
@@ -44,7 +38,9 @@ const ruleTypeSelect = document.getElementById("rule-type");
 const weeklyDaysGroup = document.getElementById("weekly-days-group");
 const monthlyDayGroup = document.getElementById("monthly-day-group");
 const yearlyDateGroup = document.getElementById("yearly-date-group");
-const specialDateGroup = document.getElementById("special-date-group");
+const startDatetimeInputs = document.getElementById("start-datetime-inputs");
+const endDatetimeInputs = document.getElementById("end-datetime-inputs");
+const specialDatetimeHint = document.getElementById("special-datetime-hint");
 const alertsToggle = document.getElementById("alerts-enabled");
 const alertStartInput = document.getElementById("alert-start-minutes");
 const alertEndInput = document.getElementById("alert-end-minutes");
@@ -63,6 +59,7 @@ let nowLineTimer = null;
 let navScrollLock = false;
 let navRebuildTimer = null;
 let navActiveFrame = null;
+let eventTooltipEl = null;
 
 function timelineViewTz() {
   const { clientTimezone, displayTimezone, viewMode } = state.settings;
@@ -383,16 +380,106 @@ function startOfWeek(date) {
   return d;
 }
 
+function isoDateFromPartsYmd(year, monthIndex, day) {
+  return `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function todayIsoInCalendar() {
+  return isoDateInZone(new Date(), calendarTz());
+}
+
+function isTodayIso(dateIso) {
+  return dateIso === todayIsoInCalendar();
+}
+
+function isPastDayIso(dateIso) {
+  return dateIso < todayIsoInCalendar();
+}
+
+function isWeekendIso(dateIso) {
+  const day = getDayOfWeekFromIso(dateIso);
+  return day === 0 || day === 6;
+}
+
 function todayCalendarDate() {
-  return dateFromIso(isoDateInZone(new Date(), calendarTz()));
+  return dateFromIso(todayIsoInCalendar());
 }
 
-function isToday(date) {
-  return isoDate(date) === isoDateInZone(new Date(), calendarTz());
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
-function isWeekend(date) {
-  return date.getDay() === 0 || date.getDay() === 6;
+function getEventTooltipEl() {
+  if (!eventTooltipEl) {
+    eventTooltipEl = document.createElement("div");
+    eventTooltipEl.className = "event-tooltip";
+    eventTooltipEl.setAttribute("role", "tooltip");
+    eventTooltipEl.hidden = true;
+    document.body.appendChild(eventTooltipEl);
+  }
+  return eventTooltipEl;
+}
+
+function buildEventTooltipContent(block) {
+  const title = escapeHtml(block.rule.label || "Event");
+  const period = escapeHtml(formatBlockPeriod(block));
+  const comment = block.rule.comment?.trim();
+  let html = `<div class="event-tooltip-title">${title}</div>`;
+  html += `<div class="event-tooltip-meta">${period}</div>`;
+  if (comment) {
+    html += `<div class="event-tooltip-comment">${escapeHtml(comment)}</div>`;
+  }
+  return html;
+}
+
+function positionEventTooltip(event, tip) {
+  const pad = 14;
+  tip.style.left = "0";
+  tip.style.top = "0";
+  const rect = tip.getBoundingClientRect();
+  let left = event.clientX + pad;
+  let top = event.clientY + pad;
+
+  if (left + rect.width > window.innerWidth - pad) {
+    left = event.clientX - rect.width - pad;
+  }
+  if (top + rect.height > window.innerHeight - pad) {
+    top = event.clientY - rect.height - pad;
+  }
+
+  tip.style.left = `${Math.max(pad, left)}px`;
+  tip.style.top = `${Math.max(pad, top)}px`;
+}
+
+function attachEventTooltip(segment, block) {
+  const tip = getEventTooltipEl();
+  const ariaText = [
+    block.rule.label || "Event",
+    formatBlockPeriod(block),
+    block.rule.comment?.trim()
+  ].filter(Boolean).join(". ");
+
+  segment.setAttribute("aria-label", ariaText);
+
+  const show = (e) => {
+    tip.innerHTML = buildEventTooltipContent(block);
+    tip.hidden = false;
+    positionEventTooltip(e, tip);
+  };
+  const move = (e) => {
+    if (!tip.hidden) positionEventTooltip(e, tip);
+  };
+  const hide = () => {
+    tip.hidden = true;
+  };
+
+  segment.addEventListener("mouseenter", show);
+  segment.addEventListener("mousemove", move);
+  segment.addEventListener("mouseleave", hide);
 }
 
 function populateYearMonthSelect(selectedMonth = 1) {
@@ -413,27 +500,16 @@ function formatRuleRepeatDesc(rule) {
   if (rule.type === "yearly") {
     return `${MONTH_NAMES[(rule.month || 1) - 1]} ${rule.dayOfMonth} every year`;
   }
-  if (rule.type === "special") return rule.date || "Special day";
+  if (rule.type === "special") {
+    if (!rule.date) return "One-time";
+    const end = getSpecialRuleEndDate(rule);
+    return end !== rule.date ? `${rule.date} → ${end}` : rule.date;
+  }
   return rule.type;
 }
 
 function sampleDateForRule(rule, fallbackTz) {
-  if (rule.type === "special") return rule.date;
-  if (rule.type === "yearly") {
-    return `2026-${String(rule.month).padStart(2, "0")}-${String(rule.dayOfMonth).padStart(2, "0")}`;
-  }
-  if (rule.type === "monthly") {
-    return `2026-06-${String(rule.dayOfMonth).padStart(2, "0")}`;
-  }
-  if (rule.type === "weekly" && rule.days?.length) {
-    const ruleTz = getRuleTimezone(rule, fallbackTz);
-    let cursor = isoDateInZone(new Date(), ruleTz);
-    for (let i = 0; i < 14; i++) {
-      if (ruleMatchesSourceDate(rule, cursor)) return cursor;
-      cursor = addDaysFromIso(cursor, 1);
-    }
-  }
-  return isoDateInZone(new Date(), getRuleTimezone(rule, fallbackTz));
+  return getSampleDateForRule(rule, fallbackTz);
 }
 
 function setRepeatFieldsFromDate(dateIso) {
@@ -485,13 +561,24 @@ function updateTimezoneLabels() {
   updateRuleTimeHint();
 }
 
+function normalizeStoredRules(rules, settings) {
+  return (rules ?? [])
+    .filter((rule) => !rule.id?.startsWith("default-"))
+    .map((rule) => ({
+      ...rule,
+      timeZone: rule.timeZone || settings.displayTimezone || DEFAULT_DISPLAY_TZ
+    }));
+}
+
 async function loadState() {
   const data = await chrome.storage.local.get(["rules", "settings"]);
-  state.rules = (data.rules?.length ? data.rules : structuredClone(DEFAULT_RULES)).map((rule) => ({
-    ...rule,
-    timeZone: rule.timeZone || (rule.id?.startsWith("default-") ? CLIENT_TZ : (data.settings?.displayTimezone || DEFAULT_DISPLAY_TZ))
-  }));
   state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+  state.rules = normalizeStoredRules(data.rules, state.settings);
+
+  if (data.rules?.some((rule) => rule.id?.startsWith("default-"))) {
+    await chrome.storage.local.set({ rules: state.rules, settings: state.settings });
+  }
+
   alertsToggle.checked = state.settings.alertsEnabled;
   alertStartInput.value = state.settings.alertStartMinutes;
   alertEndInput.value = state.settings.alertEndMinutes;
@@ -516,7 +603,8 @@ async function saveState() {
 function getBlocksForRow(dateIso) {
   const { clientTimezone, displayTimezone, viewMode } = state.settings;
   const displayTz = viewMode === "client" ? clientTimezone : displayTimezone;
-  return getDisplayBlocksForDate(dateIso, displayTz, state.rules, clientTimezone);
+  const ruleFallbackTz = clientTimezone || displayTimezone;
+  return getDisplayBlocksForDate(dateIso, displayTz, state.rules, ruleFallbackTz);
 }
 
 function formatBlockPeriod(block) {
@@ -549,7 +637,7 @@ function renderSingleEventBar(block, showNowLine = false) {
   segment.style.left = `${Math.max(0, left)}%`;
   segment.style.width = `${Math.max(0.5, Math.min(100 - Math.max(0, left), width))}%`;
   segment.style.background = block.rule.color || "#3b82f6";
-  segment.title = `${block.rule.label || "Event"}\n${formatBlockPeriod(block)}`;
+  attachEventTooltip(segment, block);
 
   track.appendChild(segment);
 
@@ -602,28 +690,29 @@ function renderTimeAxis() {
   }
   return axis;
 }
-function renderDayGroup(date) {
-  const dateIso = isoDate(date);
+function renderDayGroup(dateIso) {
   const blocks = getBlocksForRow(dateIso);
+  const { day } = getDatePartsFromIso(dateIso);
   const group = document.createElement("div");
   group.className = "day-group";
   group.dataset.date = dateIso;
 
-  if (isToday(date)) group.classList.add("today");
-  else if (isWeekend(date)) group.classList.add("weekend");
+  if (isTodayIso(dateIso)) group.classList.add("today");
+  else if (isPastDayIso(dateIso)) group.classList.add("past");
+  if (!isTodayIso(dateIso) && isWeekendIso(dateIso)) group.classList.add("weekend");
 
   const label = document.createElement("div");
   label.className = "day-label";
   label.innerHTML = `
-    <span class="day-name">${DAY_NAMES[date.getDay()]}</span>
-    <span class="day-date">${date.getDate()}</span>
+    <span class="day-name">${DAY_NAMES[getDayOfWeekFromIso(dateIso)]}</span>
+    <span class="day-date">${day}</span>
     ${blocks.length > 1 ? `<span class="event-count">${blocks.length} events</span>` : ""}
   `;
   group.appendChild(label);
 
   const eventsCol = document.createElement("div");
   eventsCol.className = "day-events";
-  const showNowLine = isToday(date);
+  const showNowLine = isTodayIso(dateIso);
 
   if (blocks.length) {
     eventsCol.appendChild(renderTimeAxis());
@@ -677,7 +766,7 @@ function renderMonthBlock(year, month) {
 
   const totalDays = daysInMonth(year, month);
   for (let day = 1; day <= totalDays; day++) {
-    block.appendChild(renderDayGroup(new Date(year, month, day)));
+    block.appendChild(renderDayGroup(isoDateFromPartsYmd(year, month, day)));
   }
 
   return block;
@@ -846,15 +935,7 @@ function renderRulesList() {
 
     let desc = formatRuleRepeatDesc(rule);
 
-    const ruleTz = getRuleTimezone(rule, state.settings.clientTimezone);
-    const sampleDate = sampleDateForRule(rule, state.settings.clientTimezone);
-    const timeDesc = formatDualTime(
-      rule.startTime,
-      rule.endTime,
-      ruleTz,
-      displayTimezone,
-      sampleDate
-    );
+    const timeDesc = formatRuleListTimeDescription(rule, displayTimezone, clientTimezone);
 
     item.innerHTML = `
       <div class="rule-color" style="background:${rule.color || "#3b82f6"}"></div>
@@ -903,6 +984,7 @@ function openRuleModalForDate(dateIso) {
   ruleTypeSelect.value = "special";
   updateModalFields();
   document.getElementById("rule-date").value = dateIso;
+  document.getElementById("rule-end-date").value = dateIso;
   setRepeatFieldsFromDate(dateIso);
   populateRuleTimezoneSelect(state.settings.displayTimezone);
   updateRuleTimeHint();
@@ -920,6 +1002,7 @@ function openRuleModal(ruleId = null) {
     deleteBtn.style.display = "block";
     ruleTypeSelect.value = rule.type;
     document.getElementById("rule-label").value = rule.label || "";
+    document.getElementById("rule-comment").value = rule.comment || "";
     document.getElementById("rule-start").value = rule.startTime;
     document.getElementById("rule-end").value = rule.endTime;
     document.getElementById("rule-color").value = rule.color || "#3b82f6";
@@ -929,6 +1012,7 @@ function openRuleModal(ruleId = null) {
 
     if (rule.type === "special") {
       document.getElementById("rule-date").value = rule.date;
+      document.getElementById("rule-end-date").value = getSpecialRuleEndDate(rule);
     } else if (rule.type === "monthly") {
       document.getElementById("rule-day-of-month").value = rule.dayOfMonth ?? 1;
     } else if (rule.type === "yearly") {
@@ -947,9 +1031,11 @@ function openRuleModal(ruleId = null) {
     document.getElementById("rule-alert-start").value = 15;
     document.getElementById("rule-alert-end").value = 5;
     document.getElementById("rule-label").value = "";
+    document.getElementById("rule-comment").value = "";
     document.getElementById("rule-start").value = "09:00";
     document.getElementById("rule-end").value = "10:00";
     document.getElementById("rule-date").value = isoDateInZone(new Date(), state.settings.displayTimezone);
+    document.getElementById("rule-end-date").value = document.getElementById("rule-date").value;
     setRepeatFieldsFromDate(document.getElementById("rule-date").value);
     populateRuleTimezoneSelect(state.settings.displayTimezone);
   }
@@ -966,10 +1052,17 @@ function closeRuleModal() {
 
 function updateModalFields() {
   const type = ruleTypeSelect.value;
+  const isSpecial = type === "special";
   weeklyDaysGroup.style.display = type === "weekly" ? "block" : "none";
   monthlyDayGroup.style.display = type === "monthly" ? "block" : "none";
   yearlyDateGroup.style.display = type === "yearly" ? "block" : "none";
-  specialDateGroup.style.display = type === "special" ? "block" : "none";
+
+  document.querySelectorAll(".datetime-date").forEach((el) => {
+    el.hidden = !isSpecial;
+  });
+  startDatetimeInputs?.classList.toggle("show-dates", isSpecial);
+  endDatetimeInputs?.classList.toggle("show-dates", isSpecial);
+  if (specialDatetimeHint) specialDatetimeHint.hidden = !isSpecial;
 }
 
 function collectRuleFromForm() {
@@ -985,6 +1078,10 @@ function collectRuleFromForm() {
     alertStart: Number(document.getElementById("rule-alert-start").value) || 0,
     alertEnd: Number(document.getElementById("rule-alert-end").value) || 0
   };
+
+  const comment = document.getElementById("rule-comment").value.trim();
+  if (comment) rule.comment = comment;
+  else delete rule.comment;
 
   if (type === "weekly") {
     rule.days = [...document.querySelectorAll("#weekly-days-group input:checked")].map((cb) => Number(cb.value));
@@ -1011,14 +1108,26 @@ function collectRuleFromForm() {
     }
   } else if (type === "special") {
     rule.date = document.getElementById("rule-date").value;
+    rule.endDate = document.getElementById("rule-end-date").value || rule.date;
     if (!rule.date) {
-      alert("Pick a date for a special-day rule.");
+      alert("Pick a start date for this event.");
       return null;
     }
-  }
-
-  if (parseTime(rule.startTime) >= parseTime(rule.endTime)) {
-    alert("End time must be after start time.");
+    if (!rule.endDate) {
+      alert("Pick an end date for this event.");
+      return null;
+    }
+    if (rule.endDate < rule.date) {
+      alert("End date cannot be before start date.");
+      return null;
+    }
+    const { startUtc, endUtc } = getRuleUtcRange(rule, rule.timeZone);
+    if (endUtc <= startUtc) {
+      alert("End date & time must be after start date & time.");
+      return null;
+    }
+  } else if (parseTime(rule.startTime) >= parseTime(rule.endTime)) {
+    alert("End time must be after start time (or use a later end date for multi-day events).");
     return null;
   }
 
@@ -1074,7 +1183,13 @@ deleteBtn.addEventListener("click", deleteRule);
 ruleForm.addEventListener("submit", saveRuleFromForm);
 ruleTypeSelect.addEventListener("change", updateModalFields);
 document.getElementById("rule-date")?.addEventListener("change", (e) => {
-  if (e.target.value) setRepeatFieldsFromDate(e.target.value);
+  if (e.target.value) {
+    setRepeatFieldsFromDate(e.target.value);
+    const endInput = document.getElementById("rule-end-date");
+    if (!endInput.value || endInput.value < e.target.value) {
+      endInput.value = e.target.value;
+    }
+  }
 });
 modalEl.addEventListener("click", (e) => {
   if (e.target === modalEl) closeRuleModal();

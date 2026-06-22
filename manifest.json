@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Work Scheduler",
+  "name": "Timewave",
   "version": "1.0.0",
-  "description": "Track client work hours with a scrollable weekly view and alerts so you never miss important times.",
+  "description": "Timezone-aware timeline calendar with multi-day events, scrollable months, and start/end alerts.",
   "permissions": ["storage", "alarms", "notifications", "tabs"],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Open Work Scheduler",
+    "default_title": "Open Timewave",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
