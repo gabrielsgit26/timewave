@@ -1,0 +1,238 @@
+const CLIENT_TZ = "America/Los_Angeles";
+const DEFAULT_DISPLAY_TZ = "Asia/Seoul";
+
+const TIMEZONE_OPTIONS = [
+  { value: "America/Los_Angeles", label: "PST/PDT — Los Angeles (client)" },
+  { value: "America/New_York", label: "EST/EDT — New York" },
+  { value: "America/Chicago", label: "CST/CDT — Chicago" },
+  { value: "Europe/London", label: "GMT/BST — London" },
+  { value: "Europe/Paris", label: "CET — Paris" },
+  { value: "Asia/Seoul", label: "KST — Seoul (GMT+9)" },
+  { value: "Asia/Tokyo", label: "JST — Tokyo (GMT+9)" },
+  { value: "Asia/Shanghai", label: "CST — Shanghai (GMT+8)" },
+  { value: "Asia/Singapore", label: "SGT — Singapore (GMT+8)" },
+  { value: "Australia/Sydney", label: "AEST — Sydney" },
+  { value: "UTC", label: "UTC" }
+];
+
+function getTimezoneLabel(tz) {
+  const found = TIMEZONE_OPTIONS.find((o) => o.value === tz);
+  if (found) return found.label.split("—").pop().trim();
+  return tz.split("/").pop().replace(/_/g, " ");
+}
+
+function getTimezoneShort(tz) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" })
+      .formatToParts(new Date())
+      .find((p) => p.type === "timeZoneName");
+    return parts?.value || tz;
+  } catch {
+    return tz;
+  }
+}
+
+function parseTime(timeStr) {
+  const [h, m] = timeStr.split(":").map(Number);
+  return h * 60 + m;
+}
+
+function minutesToTimeStr(minutes) {
+  const h = Math.floor(minutes / 60) % 24;
+  const m = minutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function formatTime12(timeStr) {
+  const [h, m] = timeStr.split(":").map(Number);
+  const period = h >= 12 ? "pm" : "am";
+  const hour = h % 12 || 12;
+  return m === 0 ? `${hour}${period}` : `${hour}:${String(m).padStart(2, "0")}${period}`;
+}
+
+function formatMinutes12(minutes) {
+  return formatTime12(minutesToTimeStr(minutes));
+}
+
+function getZonedParts(date, timeZone) {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  const parts = formatter.formatToParts(date);
+  const get = (type) => parts.find((p) => p.type === type).value;
+  return {
+    year: Number(get("year")),
+    month: Number(get("month")),
+    day: Number(get("day")),
+    hour: Number(get("hour")) % 24,
+    minute: Number(get("minute"))
+  };
+}
+
+function isoDateFromParts(parts) {
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+}
+
+function isoDateInZone(date, timeZone) {
+  return isoDateFromParts(getZonedParts(date, timeZone));
+}
+
+function localTimeInZoneToDate(dateIso, timeStr, timeZone) {
+  const [y, mo, d] = dateIso.split("-").map(Number);
+  const [h, mi] = timeStr.split(":").map(Number);
+
+  let utc = Date.UTC(y, mo - 1, d, h, mi);
+
+  for (let i = 0; i < 5; i++) {
+    const parts = getZonedParts(new Date(utc), timeZone);
+    const actual = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    const target = Date.UTC(y, mo - 1, d, h, mi);
+    utc -= actual - target;
+  }
+
+  return new Date(utc);
+}
+
+function addDaysFromIso(dateIso, days) {
+  const [y, mo, d] = dateIso.split("-").map(Number);
+  const dt = new Date(y, mo - 1, d);
+  dt.setDate(dt.getDate() + days);
+  return isoDateFromParts({ year: dt.getFullYear(), month: dt.getMonth() + 1, day: dt.getDate() });
+}
+
+function getDayOfWeekFromIso(dateIso) {
+  const [y, mo, d] = dateIso.split("-").map(Number);
+  return new Date(y, mo - 1, d).getDay();
+}
+
+function getRuleTimezone(rule, fallbackTz) {
+  return rule.timeZone || fallbackTz;
+}
+
+function ruleMatchesSourceDate(rule, sourceDateIso) {
+  if (rule.type === "special") return rule.date === sourceDateIso;
+  if (rule.type === "daily") return true;
+  if (rule.type === "weekly") return rule.days?.includes(getDayOfWeekFromIso(sourceDateIso));
+  return false;
+}
+
+function clipRuleToDisplayDay(rule, sourceDateIso, ruleTz, displayDateIso, displayTz, dayStartUtc, dayEndUtc) {
+  const startUtc = localTimeInZoneToDate(sourceDateIso, rule.startTime, ruleTz);
+  const endUtc = localTimeInZoneToDate(sourceDateIso, rule.endTime, ruleTz);
+
+  const blockStart = Math.max(startUtc.getTime(), dayStartUtc);
+  const blockEnd = Math.min(endUtc.getTime(), dayEndUtc);
+  if (blockStart >= blockEnd) return null;
+
+  const segStartParts = getZonedParts(new Date(blockStart), displayTz);
+  const segEndParts = getZonedParts(new Date(blockEnd - 1), displayTz);
+  const displayStartIso = isoDateFromParts(getZonedParts(startUtc, displayTz));
+  const displayEndIso = isoDateFromParts(getZonedParts(endUtc, displayTz));
+
+  const startMin = segStartParts.hour * 60 + segStartParts.minute;
+  const endMin = segEndParts.hour * 60 + segEndParts.minute + 1;
+
+  return {
+    rule,
+    startMin,
+    endMin: Math.max(endMin, startMin + 1),
+    sourceDateIso,
+    sourceStart: rule.startTime,
+    sourceEnd: rule.endTime,
+    sourceTz: ruleTz,
+    crossesDay: displayStartIso !== displayEndIso || sourceDateIso !== displayDateIso
+  };
+}
+
+function getDisplayBlocksForDate(displayDateIso, displayTz, rules, fallbackTz) {
+  const segments = [];
+  const seen = new Set();
+
+  const dayStartUtc = localTimeInZoneToDate(displayDateIso, "00:00", displayTz).getTime();
+  const dayEndUtc = localTimeInZoneToDate(displayDateIso, "23:59", displayTz).getTime() + 60 * 1000;
+
+  for (const rule of rules) {
+    const ruleTz = getRuleTimezone(rule, fallbackTz);
+
+    if (rule.type === "special") {
+      if (!rule.date) continue;
+      const seg = clipRuleToDisplayDay(rule, rule.date, ruleTz, displayDateIso, displayTz, dayStartUtc, dayEndUtc);
+      if (seg) segments.push(seg);
+      continue;
+    }
+
+    const scanStartIso = isoDateInZone(new Date(dayStartUtc - 2 * 86400000), ruleTz);
+    const scanEndIso = isoDateInZone(new Date(dayEndUtc + 2 * 86400000), ruleTz);
+
+    let sourceDateIso = scanStartIso;
+    while (sourceDateIso <= scanEndIso) {
+      if (ruleMatchesSourceDate(rule, sourceDateIso)) {
+        const seg = clipRuleToDisplayDay(rule, sourceDateIso, ruleTz, displayDateIso, displayTz, dayStartUtc, dayEndUtc);
+        if (seg) {
+          const key = `${rule.id}-${sourceDateIso}-${seg.startMin}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            segments.push(seg);
+          }
+        }
+      }
+      sourceDateIso = addDaysFromIso(sourceDateIso, 1);
+    }
+  }
+
+  return segments.sort((a, b) => a.startMin - b.startMin || a.rule.label.localeCompare(b.rule.label));
+}
+
+function getRuleOccurrences(rule, fallbackTz, startDateIso, daysAhead) {
+  const ruleTz = getRuleTimezone(rule, fallbackTz);
+  const occurrences = [];
+
+  if (rule.type === "special") {
+    if (rule.date) occurrences.push({ sourceDateIso: rule.date, ruleTz });
+    return occurrences;
+  }
+
+  for (let d = 0; d <= daysAhead; d++) {
+    const sourceDateIso = addDaysFromIso(startDateIso, d);
+    if (ruleMatchesSourceDate(rule, sourceDateIso)) {
+      occurrences.push({ sourceDateIso, ruleTz });
+    }
+  }
+
+  return occurrences;
+}
+
+function formatDualTime(startTime, endTime, sourceTz, displayTz, sourceDateIso) {
+  const sourceShort = getTimezoneShort(sourceTz);
+  const displayShort = getTimezoneShort(displayTz);
+  const sourceRange = `${formatTime12(startTime)} – ${formatTime12(endTime)} ${sourceShort}`;
+
+  if (sourceTz === displayTz) return sourceRange;
+
+  const dateIso = sourceDateIso || "2026-06-23";
+  const startUtc = localTimeInZoneToDate(dateIso, startTime, sourceTz);
+  const endUtc = localTimeInZoneToDate(dateIso, endTime, sourceTz);
+  const dispStart = getZonedParts(startUtc, displayTz);
+  const dispEnd = getZonedParts(endUtc, displayTz);
+  const displayRange = `${formatMinutes12(dispStart.hour * 60 + dispStart.minute)} – ${formatMinutes12(dispEnd.hour * 60 + dispEnd.minute)} ${displayShort}`;
+
+  return `${sourceRange} · ${displayRange}`;
+}
+
+function formatDualTimeForDate(dateIso, startTime, endTime, sourceTz, displayTz) {
+  return formatDualTime(startTime, endTime, sourceTz, displayTz, dateIso);
+}
+
+// Backwards compatibility
+function getClientRulesForDate(clientDateIso, rules) {
+  return rules.filter((rule) => ruleMatchesSourceDate(rule, clientDateIso))
+    .sort((a, b) => parseTime(a.startTime) - parseTime(b.startTime));
+}
+
+if (typeof module !== "undefined") module.exports = {};

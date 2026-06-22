@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Work Scheduler</title>
+  <link rel="stylesheet" href="scheduler.css">
+</head>
+<body>
+  <div class="app">
+    <div class="main-panel">
+      <header class="toolbar">
+        <h1>Work Scheduler</h1>
+        <div class="toolbar-actions">
+          <button id="add-event-toolbar-btn" class="btn btn-primary">+ Add event</button>
+          <button id="today-btn" class="btn">Today</button>
+        </div>
+      </header>
+
+      <div class="legend">
+        <span class="legend-item"><span class="legend-swatch today"></span> Today</span>
+        <span class="legend-item"><span class="legend-swatch weekend"></span> Weekend</span>
+        <span class="legend-item" id="legend-timezone">Timeline in KST (your time)</span>
+      </div>
+
+      <div id="scroll-container" class="scroll-container">
+        <div id="timeline" class="timeline"></div>
+      </div>
+    </div>
+
+    <aside class="sidebar">
+      <section class="sidebar-section">
+        <h2>Work time rules</h2>
+        <button id="add-rule-btn" class="btn btn-primary" style="width:100%;margin-bottom:12px">+ Add event</button>
+        <div id="rules-list" class="rules-list"></div>
+      </section>
+
+      <section class="sidebar-section timezone-settings">
+        <h2>Timezones</h2>
+        <div class="form-group">
+          <label for="client-timezone">Client timezone (rules)</label>
+          <select id="client-timezone"></select>
+        </div>
+        <div class="form-group">
+          <label for="display-timezone">Your timezone</label>
+          <select id="display-timezone"></select>
+        </div>
+        <div class="form-group">
+          <label for="view-mode">Timeline view</label>
+          <select id="view-mode">
+            <option value="local">My time (converted)</option>
+            <option value="client">Client time (PST)</option>
+            <option value="both">My time + client in tooltips</option>
+          </select>
+        </div>
+        <p style="font-size:0.75rem;color:var(--text-muted);line-height:1.4">
+          Client schedule uses client timezone. Your events default to your timezone when you add them.
+        </p>
+      </section>
+
+      <section class="sidebar-section alert-settings">
+        <h2>Alerts</h2>
+        <div class="toggle-row">
+          <label>
+            <input type="checkbox" id="alerts-enabled" checked>
+            Enable notifications
+          </label>
+        </div>
+        <div class="toggle-row">
+          <span>Default alert before start</span>
+          <input type="number" id="alert-start-minutes" min="0" max="120" value="15"> min
+        </div>
+        <div class="toggle-row">
+          <span>Default alert before end</span>
+          <input type="number" id="alert-end-minutes" min="0" max="120" value="5"> min
+        </div>
+        <p style="font-size:0.75rem;color:var(--text-muted);line-height:1.4;margin-top:4px">
+          You'll get a Chrome notification before each work block starts and ends. Each rule can override these times.
+        </p>
+      </section>
+    </aside>
+  </div>
+
+  <div id="rule-modal" class="modal-overlay">
+    <div class="modal">
+      <h2 id="modal-title">Add work time</h2>
+      <form id="rule-form">
+        <div class="form-group">
+          <label for="rule-type">Repeat</label>
+          <select id="rule-type">
+            <option value="weekly">Every week (same days each week)</option>
+            <option value="daily">Every day</option>
+            <option value="special">Special day (one date only)</option>
+          </select>
+        </div>
+
+        <div id="weekly-days-group" class="form-group">
+          <label>Days</label>
+          <div class="day-checkboxes">
+            <label><input type="checkbox" value="0"> Sun</label>
+            <label><input type="checkbox" value="1"> Mon</label>
+            <label><input type="checkbox" value="2"> Tue</label>
+            <label><input type="checkbox" value="3"> Wed</label>
+            <label><input type="checkbox" value="4"> Thu</label>
+            <label><input type="checkbox" value="5"> Fri</label>
+            <label><input type="checkbox" value="6"> Sat</label>
+          </div>
+        </div>
+
+        <div id="special-date-group" class="form-group" style="display:none">
+          <label for="rule-date">Date</label>
+          <input type="date" id="rule-date">
+        </div>
+
+        <div class="form-group">
+          <label for="rule-label">Label</label>
+          <input type="text" id="rule-label" placeholder="Meeting, deadline, etc.">
+        </div>
+
+        <div class="form-group">
+          <label for="rule-timezone">Event timezone</label>
+          <select id="rule-timezone"></select>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="rule-start">Start</label>
+            <input type="time" id="rule-start" required value="09:00">
+          </div>
+          <div class="form-group">
+            <label for="rule-end">End</label>
+            <input type="time" id="rule-end" required value="10:00">
+          </div>
+        </div>
+        <p id="rule-time-hint" class="form-hint">Start/end times use your timezone by default.</p>
+
+        <div class="form-group">
+          <label for="rule-color">Color</label>
+          <input type="color" id="rule-color" value="#3b82f6">
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="rule-alert-start">Alert before start (min)</label>
+            <input type="number" id="rule-alert-start" min="0" max="120" value="15">
+          </div>
+          <div class="form-group">
+            <label for="rule-alert-end">Alert before end (min)</label>
+            <input type="number" id="rule-alert-end" min="0" max="120" value="5">
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="delete-btn" class="btn btn-danger" style="display:none">Delete</button>
+          <button type="button" id="cancel-btn" class="btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="timezone.js"></script>
+  <script src="scheduler.js"></script>
+</body>
+</html>
