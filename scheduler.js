@@ -29,6 +29,8 @@ let state = {
 
 const timelineEl = document.getElementById("timeline");
 const scrollContainer = document.getElementById("scroll-container");
+const dateNavTreeEl = document.getElementById("date-nav-tree");
+const dateNavEl = document.getElementById("date-nav");
 const todayBtn = document.getElementById("today-btn");
 const addRuleBtn = document.getElementById("add-rule-btn");
 const addEventToolbarBtn = document.getElementById("add-event-toolbar-btn");
@@ -40,6 +42,8 @@ const cancelBtn = document.getElementById("cancel-btn");
 const deleteBtn = document.getElementById("delete-btn");
 const ruleTypeSelect = document.getElementById("rule-type");
 const weeklyDaysGroup = document.getElementById("weekly-days-group");
+const monthlyDayGroup = document.getElementById("monthly-day-group");
+const yearlyDateGroup = document.getElementById("yearly-date-group");
 const specialDateGroup = document.getElementById("special-date-group");
 const alertsToggle = document.getElementById("alerts-enabled");
 const alertStartInput = document.getElementById("alert-start-minutes");
@@ -56,6 +60,9 @@ let scrollObserver = null;
 let isRendering = false;
 let isLoadingWeeks = false;
 let nowLineTimer = null;
+let navScrollLock = false;
+let navRebuildTimer = null;
+let navActiveFrame = null;
 
 function timelineViewTz() {
   const { clientTimezone, displayTimezone, viewMode } = state.settings;
@@ -78,6 +85,141 @@ function updateNowLines() {
     line.style.left = `${left}%`;
     line.style.opacity = visible ? "1" : "0";
   });
+}
+
+function formatWeekRange(weekStartIso) {
+  const start = dateFromIso(weekStartIso);
+  const end = addDays(start, 6);
+  if (start.getMonth() === end.getMonth()) {
+    return `${MONTH_NAMES[start.getMonth()].slice(0, 3)} ${start.getDate()}–${end.getDate()}`;
+  }
+  return `${MONTH_NAMES[start.getMonth()].slice(0, 3)} ${start.getDate()}–${MONTH_NAMES[end.getMonth()].slice(0, 3)} ${end.getDate()}`;
+}
+
+function getScrollOffset(el) {
+  return scrollContainer.scrollTop + (el.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top);
+}
+
+function scrollToTimelineElement(el, smooth = true) {
+  if (!el) return;
+  navScrollLock = true;
+  scrollContainer.scrollTo({
+    top: Math.max(0, getScrollOffset(el) - 12),
+    behavior: smooth ? "smooth" : "instant"
+  });
+  setTimeout(() => {
+    navScrollLock = false;
+    updateDateNavActive(false);
+  }, smooth ? 400 : 0);
+}
+
+function scheduleRebuildDateNav() {
+  clearTimeout(navRebuildTimer);
+  navRebuildTimer = setTimeout(rebuildDateNav, 80);
+}
+
+function rebuildDateNav() {
+  if (!dateNavTreeEl) return;
+
+  const today = todayCalendarDate();
+  const currentMonthKey = monthKeyFromDate(today);
+  const structure = new Map();
+
+  timelineEl.querySelectorAll(".month-block").forEach((block) => {
+    const { year, month } = parseMonthKey(block.dataset.monthKey);
+    if (!structure.has(year)) structure.set(year, new Map());
+    if (!structure.get(year).has(block.dataset.monthKey)) {
+      structure.get(year).set(block.dataset.monthKey, { month });
+    }
+  });
+
+  dateNavTreeEl.innerHTML = "";
+
+  [...structure.keys()].sort((a, b) => a - b).forEach((year) => {
+    const yearEl = document.createElement("div");
+    yearEl.className = "date-nav-year";
+
+    const yearBtn = document.createElement("button");
+    yearBtn.type = "button";
+    yearBtn.className = "date-nav-year-btn";
+    yearBtn.dataset.year = String(year);
+    yearBtn.textContent = String(year);
+    yearEl.appendChild(yearBtn);
+
+    [...structure.get(year).keys()]
+      .sort((a, b) => compareMonthKeys(a, b))
+      .forEach((monthKey) => {
+        const { month } = structure.get(year).get(monthKey);
+        const monthEl = document.createElement("div");
+        monthEl.className = "date-nav-month";
+
+        const monthBtn = document.createElement("button");
+        monthBtn.type = "button";
+        monthBtn.className = "date-nav-month-btn";
+        monthBtn.dataset.month = monthKey;
+        monthBtn.textContent = MONTH_NAMES[month];
+        if (monthKey === currentMonthKey) monthBtn.classList.add("is-current-month");
+        monthEl.appendChild(monthBtn);
+        yearEl.appendChild(monthEl);
+      });
+
+    dateNavTreeEl.appendChild(yearEl);
+  });
+
+  updateDateNavActive(false);
+}
+
+function updateDateNavActive(scrollNavPanel = true) {
+  if (!dateNavTreeEl || navScrollLock) return;
+
+  const marker = scrollContainer.scrollTop + 100;
+  let bestMonth = null;
+  let bestScore = Infinity;
+
+  timelineEl.querySelectorAll(".month-block").forEach((block) => {
+    const top = getScrollOffset(block);
+    const score = Math.abs(top - marker);
+    if (top <= marker + 120 && score < bestScore) {
+      bestScore = score;
+      bestMonth = block;
+    }
+  });
+
+  if (!bestMonth) return;
+
+  const monthKey = bestMonth.dataset.monthKey;
+  const { year } = parseMonthKey(monthKey);
+
+  dateNavTreeEl.querySelectorAll(".is-active").forEach((el) => el.classList.remove("is-active"));
+  dateNavTreeEl.querySelector(`.date-nav-year-btn[data-year="${year}"]`)?.classList.add("is-active");
+  const activeMonthBtn = dateNavTreeEl.querySelector(`.date-nav-month-btn[data-month="${monthKey}"]`);
+  activeMonthBtn?.classList.add("is-active");
+
+  if (scrollNavPanel && activeMonthBtn && dateNavEl) {
+    activeMonthBtn.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+}
+
+function setupDateNav() {
+  if (!dateNavTreeEl) return;
+
+  dateNavTreeEl.addEventListener("click", (e) => {
+    const target = e.target.closest("[data-year], [data-month]");
+    if (!target) return;
+
+    if (target.dataset.month) {
+      ensureMonthsAround(target.dataset.month, 2, 2);
+      scrollToMonth(target.dataset.month);
+    } else if (target.dataset.year) {
+      const monthEl = timelineEl.querySelector(`.month-block[data-month-key^="${target.dataset.year}-"]`);
+      scrollToTimelineElement(monthEl);
+    }
+  });
+
+  scrollContainer.addEventListener("scroll", () => {
+    if (navActiveFrame) cancelAnimationFrame(navActiveFrame);
+    navActiveFrame = requestAnimationFrame(() => updateDateNavActive(true));
+  }, { passive: true });
 }
 
 function startNowLineTimer() {
@@ -114,6 +256,126 @@ function addDays(date, days) {
   return d;
 }
 
+function monthKeyFromDate(date) {
+  return `${date.getFullYear()}-${date.getMonth()}`;
+}
+
+function parseMonthKey(monthKey) {
+  const [yearStr, monthStr] = monthKey.split("-");
+  return { year: Number(yearStr), month: Number(monthStr) };
+}
+
+function compareMonthKeys(a, b) {
+  const pa = parseMonthKey(a);
+  const pb = parseMonthKey(b);
+  return pa.year - pb.year || pa.month - pb.month;
+}
+
+function nextMonthKey(monthKey) {
+  const { year, month } = parseMonthKey(monthKey);
+  const next = addMonths(year, month, 1);
+  return `${next.year}-${next.month}`;
+}
+
+function normalizeSentinels() {
+  const top = timelineEl.querySelector(".scroll-sentinel.top");
+  const bottom = timelineEl.querySelector(".scroll-sentinel.bottom");
+  if (top && timelineEl.firstElementChild !== top) timelineEl.prepend(top);
+  if (bottom && timelineEl.lastElementChild !== bottom) timelineEl.append(bottom);
+}
+
+function insertMonthInOrder(year, month) {
+  const monthKey = `${year}-${month}`;
+  if (hasMonthBlock(monthKey)) return false;
+
+  const block = renderMonthBlock(year, month);
+  const blocks = timelineEl.querySelectorAll(".month-block");
+
+  for (const existing of blocks) {
+    if (compareMonthKeys(monthKey, existing.dataset.monthKey) < 0) {
+      timelineEl.insertBefore(block, existing);
+      return true;
+    }
+  }
+
+  const bottom = timelineEl.querySelector(".scroll-sentinel.bottom");
+  if (bottom) timelineEl.insertBefore(block, bottom);
+  else timelineEl.appendChild(block);
+  return true;
+}
+
+function insertMonthsRange(startMonthKey, endMonthKeyExclusive) {
+  let { year, month } = parseMonthKey(startMonthKey);
+  const end = parseMonthKey(endMonthKeyExclusive);
+  let inserted = false;
+
+  while (year < end.year || (year === end.year && month < end.month)) {
+    if (insertMonthInOrder(year, month)) inserted = true;
+    ({ year, month } = addMonths(year, month, 1));
+  }
+
+  if (inserted) {
+    normalizeSentinels();
+    scheduleRebuildDateNav();
+  }
+
+  return inserted;
+}
+
+function repairTimelineGaps() {
+  const blocks = [...timelineEl.querySelectorAll(".month-block")];
+  let repaired = false;
+
+  for (let i = 1; i < blocks.length; i++) {
+    const prevKey = blocks[i - 1].dataset.monthKey;
+    const currKey = blocks[i].dataset.monthKey;
+    const expectedNext = nextMonthKey(prevKey);
+
+    if (expectedNext !== currKey) {
+      if (compareMonthKeys(currKey, expectedNext) > 0) {
+        insertMonthsRange(expectedNext, currKey);
+      } else {
+        // Out-of-order block; re-sort by moving curr after the correct chain
+        const bottom = timelineEl.querySelector(".scroll-sentinel.bottom");
+        timelineEl.insertBefore(blocks[i], bottom);
+        normalizeSentinels();
+      }
+      repaired = true;
+      break;
+    }
+  }
+
+  if (repaired) repairTimelineGaps();
+}
+
+function dedupeMonthBlocks() {
+  const seen = new Set();
+  [...timelineEl.querySelectorAll(".month-block")].forEach((block) => {
+    const key = block.dataset.monthKey;
+    if (seen.has(key)) block.remove();
+    else seen.add(key);
+  });
+}
+
+function sortTimelineMonths() {
+  dedupeMonthBlocks();
+  const bottom = timelineEl.querySelector(".scroll-sentinel.bottom");
+  const blocks = [...timelineEl.querySelectorAll(".month-block")];
+  blocks.sort((a, b) => compareMonthKeys(a.dataset.monthKey, b.dataset.monthKey));
+  blocks.forEach((block) => timelineEl.insertBefore(block, bottom));
+  normalizeSentinels();
+  repairTimelineGaps();
+}
+
+function daysInMonth(year, month) {
+  return new Date(year, month + 1, 0).getDate();
+}
+
+function addMonths(year, month, delta) {
+  const d = new Date(year, month + delta, 1);
+  return { year: d.getFullYear(), month: d.getMonth() };
+}
+
 function startOfWeek(date) {
   const d = new Date(date);
   d.setHours(0, 0, 0, 0);
@@ -131,6 +393,54 @@ function isToday(date) {
 
 function isWeekend(date) {
   return date.getDay() === 0 || date.getDay() === 6;
+}
+
+function populateYearMonthSelect(selectedMonth = 1) {
+  const select = document.getElementById("rule-year-month");
+  if (!select) return;
+  select.innerHTML = MONTH_NAMES.map(
+    (name, i) => `<option value="${i + 1}">${name}</option>`
+  ).join("");
+  select.value = String(selectedMonth);
+}
+
+function formatRuleRepeatDesc(rule) {
+  if (rule.type === "weekly") {
+    return rule.days?.map((d) => DAY_NAMES[d]).join(", ") || "Weekly";
+  }
+  if (rule.type === "daily") return "Every day";
+  if (rule.type === "monthly") return `Day ${rule.dayOfMonth} each month`;
+  if (rule.type === "yearly") {
+    return `${MONTH_NAMES[(rule.month || 1) - 1]} ${rule.dayOfMonth} every year`;
+  }
+  if (rule.type === "special") return rule.date || "Special day";
+  return rule.type;
+}
+
+function sampleDateForRule(rule, fallbackTz) {
+  if (rule.type === "special") return rule.date;
+  if (rule.type === "yearly") {
+    return `2026-${String(rule.month).padStart(2, "0")}-${String(rule.dayOfMonth).padStart(2, "0")}`;
+  }
+  if (rule.type === "monthly") {
+    return `2026-06-${String(rule.dayOfMonth).padStart(2, "0")}`;
+  }
+  if (rule.type === "weekly" && rule.days?.length) {
+    const ruleTz = getRuleTimezone(rule, fallbackTz);
+    let cursor = isoDateInZone(new Date(), ruleTz);
+    for (let i = 0; i < 14; i++) {
+      if (ruleMatchesSourceDate(rule, cursor)) return cursor;
+      cursor = addDaysFromIso(cursor, 1);
+    }
+  }
+  return isoDateInZone(new Date(), getRuleTimezone(rule, fallbackTz));
+}
+
+function setRepeatFieldsFromDate(dateIso) {
+  const { month, day } = getDatePartsFromIso(dateIso);
+  document.getElementById("rule-day-of-month").value = day;
+  document.getElementById("rule-year-day").value = day;
+  populateYearMonthSelect(month);
 }
 
 function populateTimezoneSelects() {
@@ -186,6 +496,7 @@ async function loadState() {
   alertStartInput.value = state.settings.alertStartMinutes;
   alertEndInput.value = state.settings.alertEndMinutes;
   populateTimezoneSelects();
+  populateYearMonthSelect();
   populateRuleTimezoneSelect(state.settings.displayTimezone);
   updateTimezoneLabels();
 }
@@ -268,14 +579,25 @@ function renderEmptyTimeTrack(showNowLine = false) {
   return bar;
 }
 
+function formatHourTick(hour) {
+  const h = hour % 24;
+  if (h === 0) return "12a";
+  if (h < 12) return `${h}a`;
+  if (h === 12) return "12p";
+  return `${h - 12}p`;
+}
+
 function renderTimeAxis() {
   const axis = document.createElement("div");
   axis.className = "time-axis";
-  for (let h = DAY_START_HOUR; h < DAY_END_HOUR; h += 3) {
+  for (let h = DAY_START_HOUR; h <= DAY_END_HOUR; h += 3) {
     const tick = document.createElement("span");
     tick.className = "time-tick";
-    const hour = h % 24;
-    tick.textContent = hour === 0 ? "12a" : hour < 12 ? `${hour}a` : hour === 12 ? "12p" : `${hour - 12}p`;
+    tick.textContent = formatHourTick(h);
+    const pct = (h / DAY_END_HOUR) * 100;
+    tick.style.left = `${pct}%`;
+    if (h === DAY_START_HOUR) tick.style.transform = "translateX(0)";
+    else if (h === DAY_END_HOUR) tick.style.transform = "translateX(-100%)";
     axis.appendChild(tick);
   }
   return axis;
@@ -344,22 +666,29 @@ function renderDayGroup(date) {
   return group;
 }
 
-function renderWeek(weekStart) {
-  const weekEl = document.createElement("div");
-  weekEl.className = "week-block";
-  weekEl.dataset.weekStart = isoDate(weekStart);
+function renderMonthBlock(year, month) {
+  const monthKey = `${year}-${month}`;
+  const block = document.createElement("div");
+  block.className = "month-block";
+  block.id = `month-${monthKey}`;
+  block.dataset.monthKey = monthKey;
 
-  for (let i = 0; i < 7; i++) {
-    weekEl.appendChild(renderDayGroup(addDays(weekStart, i)));
+  block.appendChild(renderMonthHeader(new Date(year, month, 1)));
+
+  const totalDays = daysInMonth(year, month);
+  for (let day = 1; day <= totalDays; day++) {
+    block.appendChild(renderDayGroup(new Date(year, month, day)));
   }
 
-  return weekEl;
+  return block;
 }
 
 function renderMonthHeader(date) {
   const header = document.createElement("div");
   header.className = "month-header";
-  header.dataset.month = `${date.getFullYear()}-${date.getMonth()}`;
+  const monthKey = monthKeyFromDate(date);
+  header.id = `month-header-${monthKey}`;
+  header.dataset.month = monthKey;
   header.innerHTML = `
     <span class="month-name">${MONTH_NAMES[date.getMonth()]}</span>
     <span class="month-year">${date.getFullYear()}</span>
@@ -367,61 +696,52 @@ function renderMonthHeader(date) {
   return header;
 }
 
-function appendWeeksBefore(count) {
-  const weeks = timelineEl.querySelectorAll(".week-block");
-  const firstWeek = weeks[0];
-  const anchor = timelineEl.querySelector(".scroll-sentinel.top") || timelineEl.firstChild;
-
-  const firstWeekStart = firstWeek?.dataset?.weekStart
-    ? dateFromIso(firstWeek.dataset.weekStart)
-    : startOfWeek(todayCalendarDate());
-
-  const frag = document.createDocumentFragment();
-  let lastMonthKey = null;
-
-  for (let i = 0; i < count; i++) {
-    const weekStart = addDays(firstWeekStart, -(count - i) * 7);
-    const monthKey = `${weekStart.getFullYear()}-${weekStart.getMonth()}`;
-    if (monthKey !== lastMonthKey) {
-      frag.appendChild(renderMonthHeader(weekStart));
-      lastMonthKey = monthKey;
-    }
-    frag.appendChild(renderWeek(weekStart));
-  }
-
-  timelineEl.insertBefore(frag, anchor);
+function hasMonthBlock(monthKey) {
+  return Boolean(timelineEl.querySelector(`.month-block[data-month-key="${monthKey}"]`));
 }
 
-function appendWeeksAfter(count) {
-  const weeks = timelineEl.querySelectorAll(".week-block");
-  const lastWeek = weeks[weeks.length - 1];
-  const anchor = timelineEl.querySelector(".scroll-sentinel.bottom");
+function getViewAnchorMonthKey() {
+  const marker = scrollContainer.scrollTop + scrollContainer.clientHeight * 0.35;
+  let bestKey = null;
+  let bestScore = Infinity;
 
-  let cursor = lastWeek?.dataset?.weekStart
-    ? addDays(dateFromIso(lastWeek.dataset.weekStart), 7)
-    : addDays(startOfWeek(todayCalendarDate()), 7);
-
-  let lastMonthKey = weeks.length
-    ? `${addDays(dateFromIso(lastWeek.dataset.weekStart), 6).getFullYear()}-${addDays(dateFromIso(lastWeek.dataset.weekStart), 6).getMonth()}`
-    : null;
-
-  const frag = document.createDocumentFragment();
-
-  for (let i = 0; i < count; i++) {
-    const monthKey = `${cursor.getFullYear()}-${cursor.getMonth()}`;
-    if (monthKey !== lastMonthKey) {
-      frag.appendChild(renderMonthHeader(cursor));
-      lastMonthKey = monthKey;
+  timelineEl.querySelectorAll(".month-block").forEach((block) => {
+    const top = getScrollOffset(block);
+    const score = Math.abs(top - marker);
+    if (score < bestScore) {
+      bestScore = score;
+      bestKey = block.dataset.monthKey;
     }
-    frag.appendChild(renderWeek(cursor));
-    cursor = addDays(cursor, 7);
-  }
+  });
 
-  if (anchor) {
-    timelineEl.insertBefore(frag, anchor);
-  } else {
-    timelineEl.appendChild(frag);
-  }
+  return bestKey || monthKeyFromDate(todayCalendarDate());
+}
+
+function ensureMonthsAround(monthKey, before = 2, after = 2) {
+  const { year, month } = parseMonthKey(monthKey);
+  const start = addMonths(year, month, -before);
+  const end = addMonths(year, month, after + 1);
+  insertMonthsRange(`${start.year}-${start.month}`, `${end.year}-${end.month}`);
+  sortTimelineMonths();
+}
+
+function appendMonthsBefore(count) {
+  const blocks = timelineEl.querySelectorAll(".month-block");
+  const firstKey = blocks[0]?.dataset?.monthKey || monthKeyFromDate(todayCalendarDate());
+  const { year, month } = parseMonthKey(firstKey);
+  const start = addMonths(year, month, -count);
+  insertMonthsRange(`${start.year}-${start.month}`, firstKey);
+  sortTimelineMonths();
+}
+
+function appendMonthsAfter(count) {
+  const blocks = timelineEl.querySelectorAll(".month-block");
+  const lastKey = blocks[blocks.length - 1]?.dataset?.monthKey || monthKeyFromDate(todayCalendarDate());
+  const { year, month } = parseMonthKey(lastKey);
+  const start = addMonths(year, month, 1);
+  const end = addMonths(year, month, count + 1);
+  insertMonthsRange(`${start.year}-${start.month}`, `${end.year}-${end.month}`);
+  sortTimelineMonths();
 }
 
 function setupInfiniteScroll() {
@@ -452,16 +772,18 @@ function setupInfiniteScroll() {
           isLoadingWeeks = true;
           const prevScrollHeight = scrollContainer.scrollHeight;
           const prevScrollTop = scrollContainer.scrollTop;
-          appendWeeksBefore(4);
+          appendMonthsBefore(3);
           requestAnimationFrame(() => {
             scrollContainer.scrollTop = prevScrollTop + (scrollContainer.scrollHeight - prevScrollHeight);
             isLoadingWeeks = false;
+            scheduleRebuildDateNav();
           });
         } else if (entry.target === bottomSentinel) {
           isLoadingWeeks = true;
-          appendWeeksAfter(4);
+          appendMonthsAfter(3);
           requestAnimationFrame(() => {
             isLoadingWeeks = false;
+            scheduleRebuildDateNav();
           });
         }
       }
@@ -473,7 +795,7 @@ function setupInfiniteScroll() {
   scrollObserver.observe(bottomSentinel);
 }
 
-function initialRender() {
+function initialRender(centerMonthKey = null) {
   isRendering = true;
   timelineEl.innerHTML = "";
 
@@ -484,15 +806,15 @@ function initialRender() {
   timelineEl.appendChild(topSentinel);
   timelineEl.appendChild(bottomSentinel);
 
-  const thisWeek = startOfWeek(todayCalendarDate());
-  const frag = document.createDocumentFragment();
-  frag.appendChild(renderMonthHeader(thisWeek));
-  frag.appendChild(renderWeek(thisWeek));
-  timelineEl.insertBefore(frag, bottomSentinel);
+  const centerKey = centerMonthKey || monthKeyFromDate(todayCalendarDate());
+  const { year, month } = parseMonthKey(centerKey);
+  insertMonthInOrder(year, month);
 
-  appendWeeksBefore(4);
-  appendWeeksAfter(4);
+  appendMonthsBefore(3);
+  appendMonthsAfter(3);
+  sortTimelineMonths();
   isRendering = false;
+  scheduleRebuildDateNav();
 }
 
 function enableInfiniteScrollAfterScroll() {
@@ -522,22 +844,16 @@ function renderRulesList() {
     const item = document.createElement("div");
     item.className = "rule-item";
 
-    let desc = "";
-    if (rule.type === "weekly") {
-      desc = rule.days.map((d) => DAY_NAMES[d]).join(", ");
-    } else if (rule.type === "daily") {
-      desc = "Every day";
-    } else {
-      desc = rule.date;
-    }
+    let desc = formatRuleRepeatDesc(rule);
 
     const ruleTz = getRuleTimezone(rule, state.settings.clientTimezone);
+    const sampleDate = sampleDateForRule(rule, state.settings.clientTimezone);
     const timeDesc = formatDualTime(
       rule.startTime,
       rule.endTime,
       ruleTz,
       displayTimezone,
-      rule.type === "special" ? rule.date : undefined
+      sampleDate
     );
 
     item.innerHTML = `
@@ -558,14 +874,27 @@ function renderRulesList() {
   });
 }
 
-function refreshSchedule() {
-  const scrollTop = scrollContainer.scrollTop;
+function scrollToMonth(monthKey, smooth = true) {
+  const monthEl = timelineEl.querySelector(`.month-block[data-month-key="${monthKey}"]`);
+  scrollToTimelineElement(monthEl, smooth);
+}
+
+function refreshSchedule(resetScroll = false) {
+  const anchorMonth = resetScroll ? null : getViewAnchorMonthKey();
   if (scrollObserver) scrollObserver.disconnect();
-  initialRender();
-  scrollContainer.scrollTop = scrollTop;
+  initialRender(anchorMonth);
   renderRulesList();
   updateTimezoneLabels();
-  setupInfiniteScroll();
+  if (resetScroll) {
+    enableInfiniteScrollAfterScroll();
+  } else if (anchorMonth) {
+    requestAnimationFrame(() => {
+      scrollToMonth(anchorMonth, false);
+      setupInfiniteScroll();
+    });
+  } else {
+    setupInfiniteScroll();
+  }
   startNowLineTimer();
 }
 
@@ -574,6 +903,7 @@ function openRuleModalForDate(dateIso) {
   ruleTypeSelect.value = "special";
   updateModalFields();
   document.getElementById("rule-date").value = dateIso;
+  setRepeatFieldsFromDate(dateIso);
   populateRuleTimezoneSelect(state.settings.displayTimezone);
   updateRuleTimeHint();
   modalTitle.textContent = `Add event · ${dateIso}`;
@@ -599,6 +929,11 @@ function openRuleModal(ruleId = null) {
 
     if (rule.type === "special") {
       document.getElementById("rule-date").value = rule.date;
+    } else if (rule.type === "monthly") {
+      document.getElementById("rule-day-of-month").value = rule.dayOfMonth ?? 1;
+    } else if (rule.type === "yearly") {
+      populateYearMonthSelect(rule.month ?? 1);
+      document.getElementById("rule-year-day").value = rule.dayOfMonth ?? 1;
     }
 
     document.querySelectorAll("#weekly-days-group input").forEach((cb) => {
@@ -615,6 +950,7 @@ function openRuleModal(ruleId = null) {
     document.getElementById("rule-start").value = "09:00";
     document.getElementById("rule-end").value = "10:00";
     document.getElementById("rule-date").value = isoDateInZone(new Date(), state.settings.displayTimezone);
+    setRepeatFieldsFromDate(document.getElementById("rule-date").value);
     populateRuleTimezoneSelect(state.settings.displayTimezone);
   }
 
@@ -631,6 +967,8 @@ function closeRuleModal() {
 function updateModalFields() {
   const type = ruleTypeSelect.value;
   weeklyDaysGroup.style.display = type === "weekly" ? "block" : "none";
+  monthlyDayGroup.style.display = type === "monthly" ? "block" : "none";
+  yearlyDateGroup.style.display = type === "yearly" ? "block" : "none";
   specialDateGroup.style.display = type === "special" ? "block" : "none";
 }
 
@@ -652,6 +990,23 @@ function collectRuleFromForm() {
     rule.days = [...document.querySelectorAll("#weekly-days-group input:checked")].map((cb) => Number(cb.value));
     if (!rule.days.length) {
       alert("Pick at least one day for a weekly rule.");
+      return null;
+    }
+  } else if (type === "monthly") {
+    rule.dayOfMonth = Number(document.getElementById("rule-day-of-month").value);
+    if (!rule.dayOfMonth || rule.dayOfMonth < 1 || rule.dayOfMonth > 31) {
+      alert("Enter a valid day of month (1–31).");
+      return null;
+    }
+  } else if (type === "yearly") {
+    rule.month = Number(document.getElementById("rule-year-month").value);
+    rule.dayOfMonth = Number(document.getElementById("rule-year-day").value);
+    if (!rule.month || rule.month < 1 || rule.month > 12) {
+      alert("Pick a valid month.");
+      return null;
+    }
+    if (!rule.dayOfMonth || rule.dayOfMonth < 1 || rule.dayOfMonth > 31) {
+      alert("Enter a valid day (1–31).");
       return null;
     }
   } else if (type === "special") {
@@ -685,7 +1040,6 @@ async function saveRuleFromForm(e) {
   await saveState();
   closeRuleModal();
   refreshSchedule();
-  requestAnimationFrame(() => scrollToToday(false));
 }
 
 async function deleteRule() {
@@ -709,7 +1063,7 @@ async function saveTimezoneSettings() {
   state.settings.displayTimezone = displayTzSelect.value;
   state.settings.viewMode = viewModeSelect.value;
   await saveState();
-  refreshSchedule();
+  refreshSchedule(true);
 }
 
 todayBtn.addEventListener("click", scrollToToday);
@@ -719,6 +1073,9 @@ cancelBtn.addEventListener("click", closeRuleModal);
 deleteBtn.addEventListener("click", deleteRule);
 ruleForm.addEventListener("submit", saveRuleFromForm);
 ruleTypeSelect.addEventListener("change", updateModalFields);
+document.getElementById("rule-date")?.addEventListener("change", (e) => {
+  if (e.target.value) setRepeatFieldsFromDate(e.target.value);
+});
 modalEl.addEventListener("click", (e) => {
   if (e.target === modalEl) closeRuleModal();
 });
@@ -734,6 +1091,7 @@ if (ruleTimezoneSelect) {
 }
 
 loadState().then(() => {
+  setupDateNav();
   initialRender();
   renderRulesList();
   enableInfiniteScrollAfterScroll();

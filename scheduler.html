@@ -23,8 +23,13 @@
         <span class="legend-item" id="legend-timezone">Timeline in KST (your time)</span>
       </div>
 
-      <div id="scroll-container" class="scroll-container">
-        <div id="timeline" class="timeline"></div>
+      <div class="calendar-layout">
+        <nav id="date-nav" class="date-nav" aria-label="Calendar navigation">
+          <div id="date-nav-tree" class="date-nav-tree"></div>
+        </nav>
+        <div id="scroll-container" class="scroll-container">
+          <div id="timeline" class="timeline"></div>
+        </div>
       </div>
     </div>
 
@@ -89,6 +94,8 @@
           <label for="rule-type">Repeat</label>
           <select id="rule-type">
             <option value="weekly">Every week (same days each week)</option>
+            <option value="monthly">Every month (same day of month)</option>
+            <option value="yearly">Every year (same date)</option>
             <option value="daily">Every day</option>
             <option value="special">Special day (one date only)</option>
           </select>
@@ -105,6 +112,26 @@
             <label><input type="checkbox" value="5"> Fri</label>
             <label><input type="checkbox" value="6"> Sat</label>
           </div>
+        </div>
+
+        <div id="monthly-day-group" class="form-group" style="display:none">
+          <label for="rule-day-of-month">Day of month</label>
+          <input type="number" id="rule-day-of-month" min="1" max="31" value="1">
+          <p class="form-hint">Repeats on this date every month (e.g. 15 → Jan 15, Feb 15…).</p>
+        </div>
+
+        <div id="yearly-date-group" class="form-group" style="display:none">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="rule-year-month">Month</label>
+              <select id="rule-year-month"></select>
+            </div>
+            <div class="form-group">
+              <label for="rule-year-day">Day</label>
+              <input type="number" id="rule-year-day" min="1" max="31" value="1">
+            </div>
+          </div>
+          <p class="form-hint">Repeats on this month and day every year.</p>
         </div>
 
         <div id="special-date-group" class="form-group" style="display:none">

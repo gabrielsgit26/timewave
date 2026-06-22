@@ -32,6 +32,7 @@
   --danger: #ef4444;
   --radius: 10px;
   --sidebar-width: 320px;
+  --date-nav-width: 112px;
 }
 
 body {
@@ -116,8 +117,124 @@ body {
   background: rgba(239, 68, 68, 0.1);
 }
 
+.calendar-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.date-nav {
+  width: var(--date-nav-width);
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.date-nav-tree {
+  padding: 10px 8px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.date-nav-year {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.date-nav-year-btn {
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.date-nav-year-btn:hover,
+.date-nav-year-btn.is-active {
+  background: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+}
+
+.date-nav-month {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 6px;
+  border-left: 2px solid var(--border);
+  margin-left: 4px;
+}
+
+.date-nav-month-btn {
+  width: 100%;
+  text-align: left;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.date-nav-month-btn:hover,
+.date-nav-month-btn.is-active {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+
+.date-nav-weeks {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 6px;
+}
+
+.date-nav-week-btn {
+  width: 100%;
+  text-align: left;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+
+.date-nav-week-btn:hover {
+  background: var(--hover-surface);
+  color: var(--text);
+}
+
+.date-nav-week-btn.is-active {
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--today-accent);
+  font-weight: 600;
+}
+
+.date-nav-week-btn.is-current-week {
+  color: #fcd34d;
+}
+
 .scroll-container {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -138,8 +255,12 @@ body {
   padding: 20px 0 10px;
   position: sticky;
   top: 0;
-  background: linear-gradient(to bottom, var(--bg) 70%, transparent);
+  background: linear-gradient(to bottom, var(--bg) 85%, transparent);
   z-index: 2;
+}
+
+.month-block > .month-header {
+  padding-top: 14px;
 }
 
 .month-name {
@@ -152,7 +273,8 @@ body {
   color: var(--text-muted);
 }
 
-.week-block {
+.week-block,
+.month-block {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -373,12 +495,18 @@ body {
 }
 
 .time-axis {
-  display: flex;
-  justify-content: space-between;
+  position: relative;
+  height: 1.1em;
   font-size: 0.65rem;
   color: var(--text-muted);
   margin-bottom: 4px;
-  padding: 0 2px;
+}
+
+.time-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 
 .time-track {
@@ -731,6 +859,10 @@ body {
   .app {
     grid-template-columns: 1fr;
     grid-template-rows: 1fr auto;
+  }
+
+  .date-nav {
+    display: none;
   }
 
   .sidebar {

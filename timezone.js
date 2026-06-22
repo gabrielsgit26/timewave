@@ -115,10 +115,26 @@ function getRuleTimezone(rule, fallbackTz) {
   return rule.timeZone || fallbackTz;
 }
 
+function getDatePartsFromIso(dateIso) {
+  const [year, month, day] = dateIso.split("-").map(Number);
+  return { year, month, day };
+}
+
 function ruleMatchesSourceDate(rule, sourceDateIso) {
   if (rule.type === "special") return rule.date === sourceDateIso;
   if (rule.type === "daily") return true;
   if (rule.type === "weekly") return rule.days?.includes(getDayOfWeekFromIso(sourceDateIso));
+
+  const { month, day } = getDatePartsFromIso(sourceDateIso);
+
+  if (rule.type === "monthly") {
+    return day === rule.dayOfMonth;
+  }
+
+  if (rule.type === "yearly") {
+    return month === rule.month && day === rule.dayOfMonth;
+  }
+
   return false;
 }
 
@@ -150,6 +166,31 @@ function clipRuleToDisplayDay(rule, sourceDateIso, ruleTz, displayDateIso, displ
   };
 }
 
+/** Recurring rules stay on the rule's calendar day; times are shown in the timeline timezone. */
+function buildAnchoredDisplayBlock(rule, sourceDateIso, ruleTz, displayTz) {
+  const startUtc = localTimeInZoneToDate(sourceDateIso, rule.startTime, ruleTz);
+  const endUtc = localTimeInZoneToDate(sourceDateIso, rule.endTime, ruleTz);
+
+  const dispStart = getZonedParts(startUtc, displayTz);
+  const dispEnd = getZonedParts(endUtc, displayTz);
+  const displayStartIso = isoDateFromParts(dispStart);
+  const displayEndIso = isoDateFromParts(dispEnd);
+
+  const startMin = dispStart.hour * 60 + dispStart.minute;
+  const endMin = dispEnd.hour * 60 + dispEnd.minute + 1;
+
+  return {
+    rule,
+    startMin,
+    endMin: Math.max(endMin, startMin + 1),
+    sourceDateIso,
+    sourceStart: rule.startTime,
+    sourceEnd: rule.endTime,
+    sourceTz: ruleTz,
+    crossesDay: displayStartIso !== displayEndIso || displayStartIso !== sourceDateIso || displayEndIso !== sourceDateIso
+  };
+}
+
 function getDisplayBlocksForDate(displayDateIso, displayTz, rules, fallbackTz) {
   const segments = [];
   const seen = new Set();
@@ -167,22 +208,13 @@ function getDisplayBlocksForDate(displayDateIso, displayTz, rules, fallbackTz) {
       continue;
     }
 
-    const scanStartIso = isoDateInZone(new Date(dayStartUtc - 2 * 86400000), ruleTz);
-    const scanEndIso = isoDateInZone(new Date(dayEndUtc + 2 * 86400000), ruleTz);
+    if (!ruleMatchesSourceDate(rule, displayDateIso)) continue;
 
-    let sourceDateIso = scanStartIso;
-    while (sourceDateIso <= scanEndIso) {
-      if (ruleMatchesSourceDate(rule, sourceDateIso)) {
-        const seg = clipRuleToDisplayDay(rule, sourceDateIso, ruleTz, displayDateIso, displayTz, dayStartUtc, dayEndUtc);
-        if (seg) {
-          const key = `${rule.id}-${sourceDateIso}-${seg.startMin}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            segments.push(seg);
-          }
-        }
-      }
-      sourceDateIso = addDaysFromIso(sourceDateIso, 1);
+    const seg = buildAnchoredDisplayBlock(rule, displayDateIso, ruleTz, displayTz);
+    const key = `${rule.id}-${displayDateIso}-${seg.startMin}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      segments.push(seg);
     }
   }
 
