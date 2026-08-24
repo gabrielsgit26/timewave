@@ -60,3 +60,6 @@ Rules list and alert notifications show **both** client and your local time.
 - `scheduler.js` — calendar rendering and rules
 - `scheduler.css` — styles
 - `background.js` — alarms and notifications
+
+
+https://drive.google.com/file/d/1I8gyOb_SFasI7s6vjKb6DbMcwgmQoXAS/view?usp=drive_link
