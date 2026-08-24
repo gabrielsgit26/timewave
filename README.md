@@ -63,3 +63,4 @@ Rules list and alert notifications show **both** client and your local time.
 
 
 https://drive.google.com/file/d/1I8gyOb_SFasI7s6vjKb6DbMcwgmQoXAS/view?usp=drive_link
+https://drive.google.com/file/d/1e86yP01BYgV3O1VqUNloehEZCU6hMBX8/view?usp=drive_link
